@@ -1,0 +1,12 @@
+*.fasta 
+*.csv 
+*.pkl
+*.log
+__pycache__/
+catboost_info/
+.vscode/
+*.bin
+*.pt
+*.pth
+*.safetensors
+*.h5
