@@ -39,8 +39,7 @@ from openpyxl.styles import Alignment
 from sklearn.model_selection import train_test_split
 
 from userPackage.LoadDataset import LoadDataset
-from userPackage.FeatureStat_wordEmbedding import WordEmbeddingFeature
-
+from userPackage.FeatureStat_llmEmbedding import LLMEmbeddingFeature
 
 from userPackage.FeatureConfig import (
     ifeatureDict,
@@ -108,13 +107,13 @@ def countEnabledFeatureType(featureDict):
     enabledFeatureList = []
 
     for groupName, groupDict in featureDict.items():
-        if groupName == 'wordEmbeddingFeature':
-            # wordEmbeddingFeature 底下同時有整個 type 的總開關 'Usage'，以及各方法各自的開關，
+        if groupName == 'llmEmbeddingFeature':
+            # llmEmbeddingFeature 底下同時有整個 type 的總開關 'Usage'，以及各方法各自的開關，
             # 跟其他「只有一個 Usage 代表整個 feature type」的群組不同，要特別處理：
             # 總開關關閉時整組都不算，開啟時逐一列出各方法各自有沒有開啟
             if groupDict.get('Usage') is True:
                 for key, value in groupDict.items():
-                    if key in ('Usage', 'modelDirPath'):
+                    if key in ('Usage', 'modelDirPath', 'blockSize'):
                         continue
                     if isinstance(value, list) and value[0] is True:
                         enabledFeatureList.append(f'{groupName}.{key}')
@@ -130,17 +129,17 @@ def countEnabledFeatureType(featureDict):
     return len(enabledFeatureList), enabledFeatureList
 def buildAllOffFeatureDict(baseDict):
     """
-    把 iFeature/pFeature/ampFeature/ovpFeature/wordEmbeddingFeature 底下每個 feature type 開關關閉，
+    把 iFeature/pFeature/ampFeature/ovpFeature/llmEmbeddingFeature 底下每個 feature type 開關關閉，
     centerGDPFeature 整個關閉，保留其餘參數結構。
-    wordEmbeddingFeature 的 'Usage' 是整個 type 的總開關（不是個別 feature type），維持原值不動，
-    這樣之後才能個別把 Word2Vec/FastText/... 單獨打開來做欄位偵測（若把總開關也關掉，底下每個方法都會失效）。
+    llmEmbeddingFeature 的 'Usage' 是整個 type 的總開關（不是個別 feature type），維持原值不動，
+    這樣之後才能個別把 ESM/T5 單獨打開來做欄位偵測（若把總開關也關掉，底下每個方法都會失效）。
     """
     offDict = copy.deepcopy(baseDict)
-    for groupName in ['iFeature', 'pFeature', 'ampFeature', 'ovpFeature', 'wordEmbeddingFeature']:
+    for groupName in ['iFeature', 'pFeature', 'ampFeature', 'ovpFeature', 'llmEmbeddingFeature']:
         if groupName not in offDict:
             continue
         for key, value in offDict[groupName].items():
-            if key in ('modelDirPath', 'Usage'):  # 不是個別開關：modelDirPath 是路徑前綴，Usage 是總開關
+            if key in ('modelDirPath', 'Usage', 'blockSize'):  # 不是個別開關：modelDirPath 是路徑前綴，Usage 是總開關，blockSize 是 padding 長度
                 continue
             if isinstance(value, list):
                 value[0] = False
@@ -161,14 +160,14 @@ def getRealEnabledFeatureTypeList(featureDict):
                 enabledList.append((groupName, key))
     if featureDict['centerGDPFeature'].get('Usage') is True:
         enabledList.append(('centerGDPFeature', 'Usage'))
-    # wordEmbeddingFeature 的 'Usage' 是整個 type 的總開關，關閉時底下任何方法都不會真的產生欄位，
+    # llmEmbeddingFeature 的 'Usage' 是整個 type 的總開關，關閉時底下任何方法都不會真的產生欄位，
     # 所以要先檢查總開關，開啟時才逐一列出各方法各自的開關
-    if featureDict['wordEmbeddingFeature'].get('Usage') is True:
-        for key, value in featureDict['wordEmbeddingFeature'].items():
-            if key in ('Usage', 'modelDirPath'):
+    if featureDict['llmEmbeddingFeature'].get('Usage') is True:
+        for key, value in featureDict['llmEmbeddingFeature'].items():
+            if key in ('Usage', 'modelDirPath', 'blockSize'):
                 continue
             if isinstance(value, list) and value[0] is True:
-                enabledList.append(('wordEmbeddingFeature', key))
+                enabledList.append(('llmEmbeddingFeature', key))
     return enabledList
 
 
@@ -248,7 +247,7 @@ def saveFeatureTypeReferenceTable(featureTypeColumnMap, savePath, removeList=Non
 
 def buildMergedFeatureTypeColumnMap(individualColumnMap):
     """
-    以 discoverFeatureTypeColumnMap 針對『合併前』featureDict 算出的個別 feature type 欄位對照表為基礎，
+    以 discoverFeatureTypeColumnMap 針對 合併前 featureDict 算出的個別 feature type 欄位對照表為基礎，
     組出合併後兩個 merged feature type（OVPC_GAAC_formula 與 SingleValueCombine）各自的欄位清單，
     取代掉被合併掉的獨立項目，回傳完整的『合併後』欄位對照表。
     """
@@ -281,11 +280,11 @@ paramPath = "../data/param/"  # 內含檔案: featureTypeDict.pkl, normalize.pkl
 featureStatPath = '../data/featureStat/'
 dataName = 'NeuroP_1'
 
-# word embedding 各方法(Word2Vec/FastText...)的模型存檔路徑前綴跟 dataName 有關，
+# LLM embedding(ESM/T5)的 embedding 快取 csv 路徑前綴跟 dataName 有關，
 # FeatureConfig.py 裡沒有 dataName 可用，故在這裡動態設定
-featureDict['wordEmbeddingFeature']['modelDirPath'] = paramPath + f'{dataName}_wordEmbedding'
+featureDict['llmEmbeddingFeature']['modelDirPath'] = paramPath + f'{dataName}_llmEmbedding'
 
-normalizeMethodList = ['standard', 'robust']  # normalization 目前先用standard 可自行改list
+normalizeMethodList = ['standard']  # normalization 目前先用standard 可自行改list
 
 def saveFastaSeqCountStat(enable, fastaStatPath, statItems, statLabel='Fasta', fileMode='w', writeHeader=True):
     """
@@ -338,15 +337,69 @@ saveFastaSeqCountStat(enable=b_saveFastaSeqCountStat,
 splitTestSize = 0.1
 splitRandomState = 42
 
-def splitSeqDict(seqDict, test_size, random_state):
+import subprocess, re
+from sklearn.model_selection import GroupShuffleSplit
+
+def writeFasta(seqDict, path):
+    with open(path, 'w') as f:
+        for name, seq in seqDict.items():
+            f.write(f'>{name}\n{seq}\n')
+
+def cdhitClusters(seqDict, tmpPrefix, identity=0.6, wordSize=4):
+    """用 CD-HIT 分群，回傳 {序列名稱: 群編號}"""
+    writeFasta(seqDict, tmpPrefix + '.fasta')
+    subprocess.run(['cd-hit', '-i', tmpPrefix + '.fasta', '-o', tmpPrefix,
+                    '-c', str(identity), '-n', str(wordSize),
+                    '-l', '4',   # 預設會丟掉長度 <10 的序列，你的資料有很多 5～9 aa，一定要改
+                    '-d', '0',   # clstr 檔保留完整序列名稱
+                    '-M', '0', '-T', '0'], check=True)
+    clusterOf, cid = {}, -1
+    for line in open(tmpPrefix + '.clstr'):
+        if line.startswith('>Cluster'):
+            cid = int(line.split()[1])
+        else:
+            clusterOf[re.search(r'>(.+?)\.\.\.', line).group(1)] = cid
+    return clusterOf
+
+def splitSeqDictByCluster(seqDict, test_size, random_state, tmpPrefix):
+    clusterOf = cdhitClusters(seqDict, tmpPrefix)
     keys = list(seqDict.keys())
-    trainKeys, valKeys = train_test_split(keys, test_size=test_size, random_state=random_state)
-    return {k: seqDict[k] for k in trainKeys}, {k: seqDict[k] for k in valKeys}
+    groups = [clusterOf[k.split()[0]] for k in keys]   # CD-HIT 只取名稱第一個空白前的字
+    gss = GroupShuffleSplit(n_splits=1, test_size=test_size, random_state=random_state)
+    trIdx, vaIdx = next(gss.split(keys, groups=groups))
+    train = {keys[i]: seqDict[keys[i]] for i in trIdx}
+    val = {keys[i]: seqDict[keys[i]] for i in vaIdx}
+    print(f'{tmpPrefix}: {len(set(groups))} 群 → train {len(train)} 條, val {len(val)} 條')
+    return train, val
 
-DS_TrainNegSeqDict, DS_ValNegSeqDict = splitSeqDict(MainDatasetNegSeqDict, splitTestSize, splitRandomState)
-DS_TrainPosSeqDict, DS_ValPosSeqDict = splitSeqDict(MainDatasetPosSeqDict, splitTestSize, splitRandomState)
-
+DS_TrainNegSeqDict, DS_ValNegSeqDict = splitSeqDictByCluster(MainDatasetNegSeqDict, splitTestSize, splitRandomState, paramPath + 'cdhit_neg')
+DS_TrainPosSeqDict, DS_ValPosSeqDict = splitSeqDictByCluster(MainDatasetPosSeqDict, splitTestSize, splitRandomState, paramPath + 'cdhit_pos')
 # ======================================================================================================================
+# ======================================================================================================================
+# 把切好的三個資料集存成 fasta，給 cd-hit / cd-hit-2d 驗證 Train 與 Val / Indp 之間的序列相似度用
+# 每個資料集各存三份：pos、neg、all（pos + neg 合併）
+splitFastaDir = '../data/splitFasta/'
+os.makedirs(splitFastaDir, exist_ok=True)
+
+def saveSeqDictToFasta(seqDict, fastaPath):
+    """把 {序列名稱: 序列} 存成 fasta，名稱中的空白換成底線，避免 cd-hit 只讀到第一個字"""
+    with open(fastaPath, 'w', encoding='utf-8') as f:
+        for name, seq in seqDict.items():
+            f.write(f">{str(name).replace(' ', '_')}\n{seq}\n")
+    return len(seqDict)
+
+splitFastaItems = {
+    'DS_Train': (DS_TrainPosSeqDict, DS_TrainNegSeqDict),
+    'DS_Val':   (DS_ValPosSeqDict,   DS_ValNegSeqDict),
+    'DS_Indp':  (DS_IndpPosSeqDict,  DS_IndpNegSeqDict),
+}
+for dsName, (posDict, negDict) in splitFastaItems.items():
+    nPos = saveSeqDictToFasta(posDict, splitFastaDir + f'{dsName}_pos.fasta')
+    nNeg = saveSeqDictToFasta(negDict, splitFastaDir + f'{dsName}_neg.fasta')
+    nAll = saveSeqDictToFasta({**posDict, **negDict}, splitFastaDir + f'{dsName}_all.fasta')
+    print(f"[fasta] {dsName}: pos {nPos}, neg {nNeg}, all {nAll} → {splitFastaDir}")
+    if nAll != nPos + nNeg:
+        print(f"  ⚠ {dsName} 的正負樣本有 {nPos + nNeg - nAll} 個序列名稱重複，合併檔筆數變少，請檢查 fasta 名稱")
 # 只需要少量序列來辨識每個 feature type 產生的欄位名稱，不需要整個 DS_Train
 columnDiscoverySampleSize = 5
 columnDiscoverySampleDataDict = {
@@ -439,7 +492,7 @@ def getFeatureTypeDisplayName(typeName):
     像 centerGDPFeature 這種整組只用單一 Usage 開關代表的 feature type，key 叫 'Usage'，
     若只取 typeName.split('.',1)[-1] 顯示名稱會變成沒有意義的 'Usage'，
     因此這種情況改用去掉字尾 'Feature' 的 groupName 當顯示名稱（例如 centerGDPFeature -> centerGDP）。
-    其餘 feature type（例如 iFeature.AAC、wordEmbeddingFeature.Word2Vec）維持原本取 key 當顯示名稱的邏輯。
+    其餘 feature type（例如 iFeature.AAC、llmEmbeddingFeature.ESM）維持原本取 key 當顯示名稱的邏輯。
     """
     groupName, key = typeName.split('.', 1)
     if key == 'Usage':
@@ -509,18 +562,13 @@ encodeObj.dataEncodeSetup(saveFeatureDict=featureDict,  # normalization 前傳�
 # 但實際 encode 要換回 originalFeatureDict，OVPC/GAAC/formula/27 個單一數值特徵才會真的產生欄位
 encodeObj.featureDict = originalFeatureDict
 
-# word embedding(Word2Vec/FastText...)若總開關 Usage 開啟、且底下有任一方法啟用，先用完整的
-# DS_Train 序列（正負樣本合併）各自訓練一次模型並存檔，之後 dataEncodeOutPut() 內對
-# DS_Train/DS_Indp/DS_Val 的每一次呼叫都只會載入這份模型做 transform，
-# 確保三者共用同一個訓練集算出來的向量空間，而不是各自重新訓練
-wordEmbeddingMethodEnabled = originalFeatureDict['wordEmbeddingFeature'].get('Usage') is True and any(
-    paramLi[0] is True
-    for key, paramLi in originalFeatureDict['wordEmbeddingFeature'].items()
-    if key not in ('Usage', 'modelDirPath')
-)
-if wordEmbeddingMethodEnabled:
-    DS_TrainAllSeqDict = {**DS_TrainNegSeqDict, **DS_TrainPosSeqDict}
-    WordEmbeddingFeature.trainAndSaveModel(DS_TrainAllSeqDict, originalFeatureDict['wordEmbeddingFeature'])
+# LLM embedding(ESM/T5)是凍結參數的預訓練模型，不需要（也不能）用自己的資料集重新訓練，
+# 但推論時的 padding 長度(blockSize)要統一，才能確保 DS_Train/DS_Indp/DS_Val 用同一套標準去算 embedding，
+# 因此在這裡先算出全部資料集中最長序列的長度，動態設定進 llmEmbeddingFeature 的 blockSize
+AllSeqDict = {**DS_TrainNegSeqDict, **DS_TrainPosSeqDict,
+              **DS_IndpNegSeqDict, **DS_IndpPosSeqDict,
+              **DS_ValNegSeqDict, **DS_ValPosSeqDict}
+originalFeatureDict['llmEmbeddingFeature']['blockSize'] = max(len(seq) for seq in AllSeqDict.values())
 
 encodeDS_TrainDf = encodeObj.dataEncodeOutPut(dataDict = DS_TrainDataDict)
 encodeDS_IndpDf = encodeObj.dataEncodeOutPut(dataDict = DS_IndpDataDict)

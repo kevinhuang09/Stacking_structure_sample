@@ -5,8 +5,6 @@ useVscodeParentPath = True  # 使用pycharm, vscode進行編譯請開啟
 useTrainValMetaForSort = False  # Boruta 排序依據：True 用 DS_Train+DS_Val 的 Meta-Feature-Matrix 算重要性排序，False 只用 DS_Val
 useTrainValMetaForTrain = False  # 最終 Lv2 訓練資料（dataDecidedFeatureNum 篩出來的 train_F{N}.csv）：
                                  # True 用 DS_Train+DS_Val，False 只用 DS_Val
-                                 # 兩者互相獨立：可以用 DS_Train+DS_Val 排序找重要 feature，但最終只拿 DS_Val 訓練，反之亦然
-                                 # True 都是讀取 Lv1 predictOnTrainToo=True 存的 Meta-Feature-Matrix（檔名多 _trainval）
 # ======================================================================================================================
 
 import matplotlib
@@ -39,24 +37,19 @@ from MLProcess.Predict import Predict
 from MLProcess.Scoring import Scoring
 
 # ======================================================================================================================
-# 基本路徑：直接讀取 Main_MLStkLv1_debug_test.py 存的 Meta-Feature-Matrix（DS_Val 預測機率表）當作 Lv2 的訓練資料，
+# 基本路徑：直接讀取 Main_MLStkLv1_emb.py 存的 Meta-Feature-Matrix（DS_Val 預測機率表）當作 Lv2 的訓練資料，
 # 對每一欄 (feature type × model) 的機率做 Boruta 特徵排序，篩選出真正有用的 meta-feature 組合。
-# 參考 main_Feature_v2.py 的 Boruta 流程（encodeObj.dataBoruta(...)），只做排序，不做 dataEvalFeatureNum 那段
-# feature 數量掃描（那段需要同時有 train/indp 兩份資料，Lv1 debug_test 目前只產生 DS_Val 的 Meta-Feature-Matrix）。
-mlDataPath = "../data/mlData/"  # Boruta 排序結果 Boruta-featureRank-{method}.csv、決定好的 train_F{N}/indp_F{N} 存這裡
-mlScorePath = "../data/mlScore/"  # 內含 Main_MLStkLv1_debug_test.py 存的 Meta-Feature-Matrix_{dataName}_test_{normalizeMethod}.csv
-tuneModelPath = "../data/tuneModel/"  # 跟 Lv1 共用根目錄，Lv2 的 model 存在 Lv2/{normalizeMethod}/ 子資料夾，不會跟 Lv1 的 feature type 資料夾撞名
-finalModelPath = "../data/finalModel/"  # Lv2 finalize 好的 model
+mlDataPath = "../data/mlData_emb/"  # Boruta 排序結果 Boruta-featureRank-{method}.csv、決定好的 train_F{N}/indp_F{N} 存這裡
+mlScorePath = "../data/mlScore_emb/"  
+tuneModelPath = "../data/tuneModel_emb/"  
+finalModelPath = "../data/finalModel_emb/"  # Lv2 finalize 好的 model
 dataName = 'NeuroP_1'
 
-# 要跟 Main_FeatureStk_debug.py / Main_MLStkLv1_debug_test.py 的 normalizeMethodList 保持一致，
-# 否則會去讀一份不存在的 Meta-Feature-Matrix_{dataName}_test_{normalizeMethod}.csv
-normalizeMethodList = ['robust']
+normalizeMethodList = ['standard', 'robust']
 
 borutaMethod = 'XGB'  # Boruta 底層估計器：'XGB' / 'RF' / 'LGB'，跟 main_Feature_v2.py 一致用 XGB
-decidedFeatureNum = 540  # Boruta 排序後，決定拿前幾個 meta-feature 來訓練 Lv2 model
+decidedFeatureNum = 100  #120 Boruta 排序後，決定拿前幾個 meta-feature 來訓練 Lv2 model
 
-# Lv2 的 base learner 沿用 Lv1 debug 用過的 17 個 model
 modelNameList = ['lightgbm', 'catboost', 'rbfsvm', 'gbc', 'ridge', 'lr', 'lda', 'ada', 'knn', 'nb', 'et', 'rf',
                  'xgboost', 'mlp', 'dt', 'svm', 'qda']
 
@@ -96,22 +89,14 @@ for normalizeMethod in normalizeMethodList:
     # ==================================================================================================================
     # dataEvalFeatureNum：依 Boruta 排序，掃描不同 meta-feature 數量（startNum~endNum，每次間隔 step）分別做一次
     # CV 比較，把每個數量下最好的分數存到 bestScore_mcc.csv / bestScore_auc.csv，方便挑選最終要用幾個 meta-feature。
-    # 需要同時有 train（metaFeatureMatrixDf）跟 indp 兩份 Meta-Feature-Matrix：indp 版本目前 Main_MLStkLv1_debug_test.py
-    # 還沒有產生，要先讓 Lv1 也對 DS_Indp 做一次預測、存成 Meta-Feature-Matrix_{dataName}_test_indp_{normalizeMethod}.csv，
-    # 這裡才讀得到，否則下面這行會丟 FileNotFoundError。
     indpMetaFeatureMatrixPath = mlScorePath + f'Meta-Feature-Matrix_{dataName}_test_indp_{normalizeMethod}.csv'
     indpMetaFeatureMatrixDf = pd.read_csv(indpMetaFeatureMatrixPath, index_col=[0])
 
     # encodeObj.dataEvalFeatureNum(startNum=20, endNum=400, step=10,
     #                              featNumScorePath=featRankPrefix, saveCsvPath=featRankPrefix,
     #                              trainDf=trainMetaFeatureMatrixDf, indpDf=indpMetaFeatureMatrixDf,
-    #                              brtObj=brtObj, foldNum=5, session=None)  # sessionID可修改成任意整數，ex:1,4,10,15...
+    #                              brtObj=brtObj, foldNum=5, session=42)  # sessionID可修改成任意整數，ex:1,4,10,15...
 
-    # dataDecidedFeatureNum 內部是用 saveCsvPath + "/train_F{N}.csv" 存檔，等同把 featRankPrefix 當資料夾用，
-    # 所以要先把這個資料夾建出來，不然 to_csv 會因為資料夾不存在而丟 FileNotFoundError
-    # 這裡的 trainDf 用 trainMetaFeatureMatrixDf（由 useTrainValMetaForTrain 決定），跟前面 Boruta 排序依據的
-    # sortMetaFeatureMatrixDf 可能不是同一份資料；欄位名稱（feature type × model）一致，dataDecidedFeatureNum
-    # 只是照 brtObj.feature_sort 的排序，從 trainMetaFeatureMatrixDf 挑出對應欄位
     os.makedirs(featRankPrefix, exist_ok=True)
     encodeObj.dataDecidedFeatureNum(featureNum=decidedFeatureNum, saveCsvPath=featRankPrefix,
                                     trainDf=trainMetaFeatureMatrixDf, indpDf=indpMetaFeatureMatrixDf,
