@@ -1,3 +1,5 @@
+# 用 Lv1 或是 Base Learner
+
 # ======================================================================================================================
 # 所有功能開關 (bool)，統一放在檔案最前面方便控制
 disablePlotPopup = True  # 是否禁止彈出圖表視窗
@@ -49,7 +51,7 @@ from MLProcess.Scoring import Scoring
 # ======================================================================================================================
 featureStatPath = '../data/featureStat/'
 mlScorePath = "../data/mlScore_emb/"  
-tuneModelPath = "../data/tuneModel_test_emb/"  # 測試專用資料夾，避免覆蓋 Main_MLStkLv1_debug.py 存的正式 finalized model
+tuneModelPath = "../data/tuneModel_test_emb/" # 變數名稱要有DS_Val # 測試專用資料夾，避免覆蓋 Main_MLStkLv1_debug.py 存的正式 finalized model
 lv1BaseTuneModelPath = "../data/tuneModel_test/"
 dataName = 'NeuroP_1'
 
