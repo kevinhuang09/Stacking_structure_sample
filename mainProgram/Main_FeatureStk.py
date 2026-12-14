@@ -275,14 +275,14 @@ def buildMergedFeatureTypeColumnMap(individualColumnMap):
 
 # ======================================================================================================================
 # 基本路徑
-mlDataPath = "../data/mlData/"  # 內含 data 檔案 ex : train_F390.csv, boruta 檔案 ex :Boruta-featRank-RF.csv
-paramPath = "../data/param/"  # 內含檔案: featureTypeDict.pkl, normalize.pkl
-featureStatPath = '../data/featureStat/'
-dataName = 'NeuroP_1'
+rawFeaturePath = "../data-NeuroP/rawFeature/" # 內含原始 encoding 的表格 
+FeatureTypePath = rawFeaturePath + "FeatureType/"
+os.makedirs(FeatureTypePath, exist_ok = True)
+# mlDataPath = "../data-NeuroP/mlData/"  # 內含 data 檔案 ex : train_F390.csv, boruta 檔案 ex :Boruta-featRank-RF.csv
+paramPath = "../data-NeuroP/param/"  # 內含檔案: featureTypeDict.pkl, normalize.pkl
+# featureStatPath = '../data-NeuroP/featureStat/'
 
-# LLM embedding(ESM/T5)的 embedding 快取 csv 路徑前綴跟 dataName 有關，
-# FeatureConfig.py 裡沒有 dataName 可用，故在這裡動態設定
-featureDict['llmEmbeddingFeature']['modelDirPath'] = paramPath + f'{dataName}_llmEmbedding'
+# featureDict['llmEmbeddingFeature']['modelDirPath'] = paramPath + f'{dataName}_llmEmbedding'
 
 normalizeMethodList = ['standard']  # normalization 目前先用standard 可自行改list
 
@@ -308,12 +308,12 @@ def saveFastaSeqCountStat(enable, fastaStatPath, statItems, statLabel='Fasta', f
 
 # DataSet載入區
 # 載入Main Dataset
-MainDatasetNegFastaPath = "../data/MainDatasetNeg.fasta"
-MainDatasetPosFastaPath = "../data/MainDatasetPos.fasta"
+MainDatasetNegFastaPath = "../data-NeuroP/MainDatasetNeg.fasta"
+MainDatasetPosFastaPath = "../data-NeuroP/MainDatasetPos.fasta"
 
 # 載入DS_Indp
-DS_IndpNegFastaPath = "../data/DS_IndpNeg.fasta"
-DS_IndpPosFastaPath = "../data/DS_IndpPos.fasta"
+DS_IndpNegFastaPath = "../data-NeuroP/DS_IndpNeg.fasta"
+DS_IndpPosFastaPath = "../data-NeuroP/DS_IndpPos.fasta"
 
 ldObj = LoadDataset(minSeqLength=5)
 MainDatasetNegSeqDict = ldObj.readFasta(MainDatasetNegFastaPath)
@@ -322,7 +322,7 @@ DS_IndpNegSeqDict = ldObj.readFasta(DS_IndpNegFastaPath)
 DS_IndpPosSeqDict = ldObj.readFasta(DS_IndpPosFastaPath)
 
 # 印出並儲存當前序列數量統計
-fastaStatPath = "../data/fasta_seq_count.csv"
+fastaStatPath = "../data-NeuroP/fasta_seq_count.csv"
 saveFastaSeqCountStat(enable=b_saveFastaSeqCountStat,
                       fastaStatPath=fastaStatPath,
                       statItems=[
@@ -332,33 +332,37 @@ saveFastaSeqCountStat(enable=b_saveFastaSeqCountStat,
                           ('DS_IndpPos', os.path.basename(DS_IndpPosFastaPath), DS_IndpPosSeqDict),
                       ])
 
+# sys.exit("檢查")
+
 # ======================================================================================================================
 # 將 MainDataset 依 9:1 切分為 DS_Train / DS_Val（neg, pos 各自切分以維持類別比例）
 splitTestSize = 0.1
 splitRandomState = 42
 
-import subprocess, re
+from difflib import SequenceMatcher
 from sklearn.model_selection import GroupShuffleSplit
 
-def writeFasta(seqDict, path):
-    with open(path, 'w') as f:
-        for name, seq in seqDict.items():
-            f.write(f'>{name}\n{seq}\n')
-
 def cdhitClusters(seqDict, tmpPrefix, identity=0.6, wordSize=4):
-    """用 CD-HIT 分群，回傳 {序列名稱: 群編號}"""
-    writeFasta(seqDict, tmpPrefix + '.fasta')
-    subprocess.run(['cd-hit', '-i', tmpPrefix + '.fasta', '-o', tmpPrefix,
-                    '-c', str(identity), '-n', str(wordSize),
-                    '-l', '4',   # 預設會丟掉長度 <10 的序列，你的資料有很多 5～9 aa，一定要改
-                    '-d', '0',   # clstr 檔保留完整序列名稱
-                    '-M', '0', '-T', '0'], check=True)
-    clusterOf, cid = {}, -1
-    for line in open(tmpPrefix + '.clstr'):
-        if line.startswith('>Cluster'):
-            cid = int(line.split()[1])
-        else:
-            clusterOf[re.search(r'>(.+?)\.\.\.', line).group(1)] = cid
+    """純 Python 模擬 CD-HIT 貪婪分群，回傳 {序列名稱: 群編號}"""
+    # 1. 依照序列長度由長到短排序（與 CD-HIT 核心邏輯相同）
+    sorted_items = sorted(seqDict.items(), key=lambda x: len(x[1]), reverse=True)
+    representatives = []  # 存放各群的代表序列
+    clusterOf = {}
+
+    # 2. 逐一比對相似度並分群
+    for name, seq in sorted_items:
+        # 配合原本 splitSeqDictByCluster 取空白前第一個字的邏輯
+        short_name = name.split()[0]
+        assigned = False
+        for cid, rep_seq in enumerate(representatives):
+            if SequenceMatcher(None, seq, rep_seq).ratio() >= identity:
+                clusterOf[short_name] = cid
+                assigned = True
+                break
+        if not assigned:
+            clusterOf[short_name] = len(representatives)
+            representatives.append(seq)
+
     return clusterOf
 
 def splitSeqDictByCluster(seqDict, test_size, random_state, tmpPrefix):
@@ -378,7 +382,7 @@ DS_TrainPosSeqDict, DS_ValPosSeqDict = splitSeqDictByCluster(MainDatasetPosSeqDi
 # ======================================================================================================================
 # 把切好的三個資料集存成 fasta，給 cd-hit / cd-hit-2d 驗證 Train 與 Val / Indp 之間的序列相似度用
 # 每個資料集各存三份：pos、neg、all（pos + neg 合併）
-splitFastaDir = '../data/splitFasta/'
+splitFastaDir = '../data-NeuroP/splitFasta/'
 os.makedirs(splitFastaDir, exist_ok=True)
 
 def saveSeqDictToFasta(seqDict, fastaPath):
@@ -439,15 +443,17 @@ def saveDataDictToCsv(dataDict, csvPath):
                 rowCount += 1
     print(f"{csvPath} 已儲存，共 {rowCount} 筆")
 
-DS_TrainCsvPath = featureStatPath + 'DS_Train.csv'
-DS_IndpCsvPath = featureStatPath + 'DS_Indp.csv'
-DS_ValCsvPath = featureStatPath + 'DS_Val.csv'
+DS_TrainCsvPath = rawFeaturePath + 'DS_Train.csv'
+DS_IndpCsvPath = rawFeaturePath + 'DS_Indp.csv'
+DS_ValCsvPath = rawFeaturePath + 'DS_Val.csv'
 saveDataDictToCsv(DS_TrainDataDict, DS_TrainCsvPath)
 saveDataDictToCsv(DS_IndpDataDict, DS_IndpCsvPath)
 saveDataDictToCsv(DS_ValDataDict, DS_ValCsvPath)
 
 count, names = countEnabledFeatureType(featureDict)
 print(f"featureDict 啟用的 feature type 數量: {count}")
+
+# sys.exit("檢查2")
 
 # 保留合併前、所有開關都還是真實狀態的版本，實際 encode 一定要用這份：
 # buildOVPC_GAAC_formulaFeatureDict / buildSingleValueCombineFeatureDict 只是把 OVPC/GAAC/formula
@@ -456,7 +462,7 @@ print(f"featureDict 啟用的 feature type 數量: {count}")
 # 這些欄位會整個消失（等於 merge 掉的 feature type 完全沒有資料可以訓練）。
 originalFeatureDict = copy.deepcopy(featureDict)
 
-os.makedirs(featureStatPath, exist_ok=True)
+# os.makedirs(featureStatPath, exist_ok=True)
 featureTypeColumnMap = discoverFeatureTypeColumnMap(originalFeatureDict, columnDiscoverySampleDataDict)
 # featureTypeReferenceTablePath = featureStatPath + f'featureType_reference_table_{dataName}.csv'
 # saveFeatureTypeReferenceTable(featureTypeColumnMap=featureTypeColumnMap,
@@ -471,7 +477,7 @@ count3, names3 = countEnabledFeatureType(featureDict)
 print(f"singleValueCombine 啟用的 feature type 數量: {count3}")
 
 # 儲存這三步驟的 feature type 數量統計到 csv 中
-featureTypeStatPath = featureStatPath + 'featureTypeStatistics.csv'
+featureTypeStatPath = FeatureTypePath + 'Statistics.csv'
 with open(featureTypeStatPath, 'w', encoding='utf-8') as f:
     f.write("featureType Process,count\n")
     f.write(f"origin featureDict,{count}\n")
@@ -480,11 +486,13 @@ with open(featureTypeStatPath, 'w', encoding='utf-8') as f:
 print(f"feature type 統計已儲存到{featureTypeStatPath}中")
 
 # 把獨立版本的欄位對照表，組成合併後的版本，再存檔
-os.makedirs(featureStatPath, exist_ok=True)
+# os.makedirs(featureStatPath, exist_ok=True)
 mergedFeatureTypeColumnMap = buildMergedFeatureTypeColumnMap(featureTypeColumnMap)
-featureTypeReferenceTablePath = featureStatPath + f'featureType_reference_table_{dataName}.xlsx'
+featureTypeReferenceTablePath = FeatureTypePath + f'Reference_table.xlsx'
 saveFeatureTypeReferenceTable(featureTypeColumnMap=mergedFeatureTypeColumnMap,
                               savePath=featureTypeReferenceTablePath)
+
+sys.exit("Check3")
 
 def getFeatureTypeDisplayName(typeName):
     """

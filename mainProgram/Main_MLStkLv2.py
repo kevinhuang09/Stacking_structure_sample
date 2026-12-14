@@ -39,10 +39,10 @@ from MLProcess.Scoring import Scoring
 # ======================================================================================================================
 # 基本路徑：直接讀取 Main_MLStkLv1_emb.py 存的 Meta-Feature-Matrix（DS_Val 預測機率表）當作 Lv2 的訓練資料，
 # 對每一欄 (feature type × model) 的機率做 Boruta 特徵排序，篩選出真正有用的 meta-feature 組合。
-mlDataPath = "../data/mlData_emb/"  # Boruta 排序結果 Boruta-featureRank-{method}.csv、決定好的 train_F{N}/indp_F{N} 存這裡
+mlDataPath = "../data/mlData_emb/" # DS_Val # Boruta 排序結果 Boruta-featureRank-{method}.csv、決定好的 train_F{N}/indp_F{N} 存這裡
 mlScorePath = "../data/mlScore_emb/"  
 tuneModelPath = "../data/tuneModel_emb/"  
-finalModelPath = "../data/finalModel_emb/"  # Lv2 finalize 好的 model
+finalModelPath = "../data/finalModel_emb/" # 名稱要有DS_Indp # Lv2 finalize 好的 model 
 dataName = 'NeuroP_1'
 
 normalizeMethodList = ['standard', 'robust']
@@ -92,10 +92,10 @@ for normalizeMethod in normalizeMethodList:
     indpMetaFeatureMatrixPath = mlScorePath + f'Meta-Feature-Matrix_{dataName}_test_indp_{normalizeMethod}.csv'
     indpMetaFeatureMatrixDf = pd.read_csv(indpMetaFeatureMatrixPath, index_col=[0])
 
-    # encodeObj.dataEvalFeatureNum(startNum=20, endNum=400, step=10,
+    # encodeObj.dataEvalFeatureNum(startNum = 50,  foldNum=5, sessionum=20, endNum=400, step=10,
     #                              featNumScorePath=featRankPrefix, saveCsvPath=featRankPrefix,
     #                              trainDf=trainMetaFeatureMatrixDf, indpDf=indpMetaFeatureMatrixDf,
-    #                              brtObj=brtObj, foldNum=5, session=42)  # sessionID可修改成任意整數，ex:1,4,10,15...
+    #                              brtObj=brtObj,session=42)  # sessionID可修改成任意整數，ex:1,4,10,15...
 
     os.makedirs(featRankPrefix, exist_ok=True)
     encodeObj.dataDecidedFeatureNum(featureNum=decidedFeatureNum, saveCsvPath=featRankPrefix,
