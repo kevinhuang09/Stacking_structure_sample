@@ -277,10 +277,11 @@ def buildMergedFeatureTypeColumnMap(individualColumnMap):
 # 基本路徑
 rawFeaturePath = "../data-NeuroP/rawFeature/" # 內含原始 encoding 的表格 
 FeatureTypePath = rawFeaturePath + "FeatureType/"
+FeatureEncodePath = rawFeaturePath + "Encode/"
 os.makedirs(FeatureTypePath, exist_ok = True)
+os.makedirs(FeatureEncodePath, exist_ok = True)
 # mlDataPath = "../data-NeuroP/mlData/"  # 內含 data 檔案 ex : train_F390.csv, boruta 檔案 ex :Boruta-featRank-RF.csv
 paramPath = "../data-NeuroP/param/"  # 內含檔案: featureTypeDict.pkl, normalize.pkl
-# featureStatPath = '../data-NeuroP/featureStat/'
 
 # featureDict['llmEmbeddingFeature']['modelDirPath'] = paramPath + f'{dataName}_llmEmbedding'
 
@@ -331,8 +332,6 @@ saveFastaSeqCountStat(enable=b_saveFastaSeqCountStat,
                           ('DS_IndpNeg', os.path.basename(DS_IndpNegFastaPath), DS_IndpNegSeqDict),
                           ('DS_IndpPos', os.path.basename(DS_IndpPosFastaPath), DS_IndpPosSeqDict),
                       ])
-
-# sys.exit("檢查")
 
 # ======================================================================================================================
 # 將 MainDataset 依 9:1 切分為 DS_Train / DS_Val（neg, pos 各自切分以維持類別比例）
@@ -453,8 +452,6 @@ saveDataDictToCsv(DS_ValDataDict, DS_ValCsvPath)
 count, names = countEnabledFeatureType(featureDict)
 print(f"featureDict 啟用的 feature type 數量: {count}")
 
-# sys.exit("檢查2")
-
 # 保留合併前、所有開關都還是真實狀態的版本，實際 encode 一定要用這份：
 # buildOVPC_GAAC_formulaFeatureDict / buildSingleValueCombineFeatureDict 只是把 OVPC/GAAC/formula
 # 與 27 個單一數值特徵「重新標記」成一個 mergedFeature 開關，方便統計 feature type 數量與報表顯示；
@@ -492,8 +489,6 @@ featureTypeReferenceTablePath = FeatureTypePath + f'Reference_table.xlsx'
 saveFeatureTypeReferenceTable(featureTypeColumnMap=mergedFeatureTypeColumnMap,
                               savePath=featureTypeReferenceTablePath)
 
-sys.exit("Check3")
-
 def getFeatureTypeDisplayName(typeName):
     """
     把 feature type 名稱轉成表格用的顯示名稱。
@@ -508,7 +503,7 @@ def getFeatureTypeDisplayName(typeName):
     return key
 
 # 橫向的 feature type 明細表：第一列為 Feature Type 名稱，第二列為 feature size，非 mergedFeature 排前面、mergedFeature 排最後
-featureTypeTablePath = featureStatPath + f'featureType_featureName_table_{dataName}.csv'
+featureTypeTablePath = FeatureTypePath + f'featureName_table.csv'
 allTypeKeys = list(mergedFeatureTypeColumnMap.keys())
 otherTypeKeys = [k for k in allTypeKeys if not k.startswith('mergedFeature')]
 mergedTypeKeys = [k for k in allTypeKeys if k.startswith('mergedFeature')]
@@ -562,7 +557,7 @@ def saveEncodeDfSplitByFeatureType(encodeDf, featureTypeColumnMap, saveDir):
 encodeObj = EncodeAllFeatures()
 
 encodeObj.dataEncodeSetup(saveFeatureDict=featureDict,  # normalization 前傳出來
-                          saveJsonPath=paramPath + f'{dataName}_featureTypeDict.json',  # 把 featureDict 存至 json 檔
+                          saveJsonPath=paramPath + f'featureTypeDict.json',  # 把 featureDict 存至 json 檔
                           loadJsonPath=None,  # 讀取 featureDict 的 pkl 檔
                           b_loadJson=False)  # True: 讀取 featureDict 的 pkl 檔 (loadJsonPath), False: 把 featureDict 存至 pkl 檔 (saveJsonPath)
 
@@ -583,14 +578,16 @@ encodeDS_IndpDf = encodeObj.dataEncodeOutPut(dataDict = DS_IndpDataDict)
 encodeDS_ValDf = encodeObj.dataEncodeOutPut(dataDict = DS_ValDataDict)
 
 # 儲存 encode 之後的大表格
-os.makedirs(featureStatPath, exist_ok=True)
-encodeDS_TrainCsvPath = featureStatPath + f'encode_{dataName}_DS_Train.csv'
-encodeDS_IndpCsvPath = featureStatPath + f'encode_{dataName}_DS_Indp.csv'
-encodeDS_ValCsvPath = featureStatPath + f'encode_{dataName}_DS_Val.csv'
+# os.makedirs(featureStatPath, exist_ok=True)
+encodeDS_TrainCsvPath = FeatureEncodePath + f'DS_Train.csv'
+encodeDS_IndpCsvPath = FeatureEncodePath + f'DS_Indp.csv'
+encodeDS_ValCsvPath = FeatureEncodePath + f'DS_Val.csv'
 encodeDS_TrainDf.to_csv(encodeDS_TrainCsvPath)
 encodeDS_IndpDf.to_csv(encodeDS_IndpCsvPath)
 encodeDS_ValDf.to_csv(encodeDS_ValCsvPath)
 print(f"encode 後的資料已儲存到 {encodeDS_TrainCsvPath}、{encodeDS_IndpCsvPath} 與 {encodeDS_ValCsvPath}")
+
+sys.exit("Check1")
 
 # 依 feature type 拆分 encode 後的大表格，每個 feature type 各自存成一個 csv，train/indp/val 各自一個資料夾
 featureTypeSplitBaseDir = featureStatPath + f'featureType_csv_{dataName}/'
