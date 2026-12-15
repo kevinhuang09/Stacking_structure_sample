@@ -276,16 +276,23 @@ def buildMergedFeatureTypeColumnMap(individualColumnMap):
 # ======================================================================================================================
 # 基本路徑
 rawFeaturePath = "../data-NeuroP/rawFeature/" # 內含原始 encoding 的表格 
-FeatureTypePath = rawFeaturePath + "FeatureType/"
-FeatureEncodePath = rawFeaturePath + "Encode/"
-os.makedirs(FeatureTypePath, exist_ok = True)
-os.makedirs(FeatureEncodePath, exist_ok = True)
+featureTypePath = rawFeaturePath + "featureType/"
+featureEncodePath = rawFeaturePath + "encode/"
+featureEncodeAllPath = featureEncodePath + "allFeature/"
+normalPath = rawFeaturePath + "normalization/"
+filterPath = rawFeaturePath + "filter/"
+os.makedirs(rawFeaturePath, exist_ok = True)
+os.makedirs(featureTypePath, exist_ok = True)
+os.makedirs(featureEncodePath, exist_ok = True)
+os.makedirs(featureEncodeAllPath, exist_ok = True)
+os.makedirs(normalPath, exist_ok = True)
+os.makedirs(filterPath, exist_ok = True)
 # mlDataPath = "../data-NeuroP/mlData/"  # 內含 data 檔案 ex : train_F390.csv, boruta 檔案 ex :Boruta-featRank-RF.csv
 paramPath = "../data-NeuroP/param/"  # 內含檔案: featureTypeDict.pkl, normalize.pkl
 
 # featureDict['llmEmbeddingFeature']['modelDirPath'] = paramPath + f'{dataName}_llmEmbedding'
 
-normalizeMethodList = ['standard']  # normalization 目前先用standard 可自行改list
+normalizeMethodList = ['standard', 'robust']  # normalization 目前先用standard 可自行改list
 
 def saveFastaSeqCountStat(enable, fastaStatPath, statItems, statLabel='Fasta', fileMode='w', writeHeader=True):
     """
@@ -474,7 +481,7 @@ count3, names3 = countEnabledFeatureType(featureDict)
 print(f"singleValueCombine 啟用的 feature type 數量: {count3}")
 
 # 儲存這三步驟的 feature type 數量統計到 csv 中
-featureTypeStatPath = FeatureTypePath + 'Statistics.csv'
+featureTypeStatPath = featureTypePath + 'statistics.csv'
 with open(featureTypeStatPath, 'w', encoding='utf-8') as f:
     f.write("featureType Process,count\n")
     f.write(f"origin featureDict,{count}\n")
@@ -485,7 +492,7 @@ print(f"feature type 統計已儲存到{featureTypeStatPath}中")
 # 把獨立版本的欄位對照表，組成合併後的版本，再存檔
 # os.makedirs(featureStatPath, exist_ok=True)
 mergedFeatureTypeColumnMap = buildMergedFeatureTypeColumnMap(featureTypeColumnMap)
-featureTypeReferenceTablePath = FeatureTypePath + f'Reference_table.xlsx'
+featureTypeReferenceTablePath = featureTypePath + f'reference_table.xlsx'
 saveFeatureTypeReferenceTable(featureTypeColumnMap=mergedFeatureTypeColumnMap,
                               savePath=featureTypeReferenceTablePath)
 
@@ -503,7 +510,7 @@ def getFeatureTypeDisplayName(typeName):
     return key
 
 # 橫向的 feature type 明細表：第一列為 Feature Type 名稱，第二列為 feature size，非 mergedFeature 排前面、mergedFeature 排最後
-featureTypeTablePath = FeatureTypePath + f'featureName_table.csv'
+featureTypeTablePath = featureTypePath + f'featureName_table.csv'
 allTypeKeys = list(mergedFeatureTypeColumnMap.keys())
 otherTypeKeys = [k for k in allTypeKeys if not k.startswith('mergedFeature')]
 mergedTypeKeys = [k for k in allTypeKeys if k.startswith('mergedFeature')]
@@ -579,18 +586,16 @@ encodeDS_ValDf = encodeObj.dataEncodeOutPut(dataDict = DS_ValDataDict)
 
 # 儲存 encode 之後的大表格
 # os.makedirs(featureStatPath, exist_ok=True)
-encodeDS_TrainCsvPath = FeatureEncodePath + f'DS_Train.csv'
-encodeDS_IndpCsvPath = FeatureEncodePath + f'DS_Indp.csv'
-encodeDS_ValCsvPath = FeatureEncodePath + f'DS_Val.csv'
+encodeDS_TrainCsvPath = featureEncodePath + f'DS_Train.csv'
+encodeDS_IndpCsvPath = featureEncodePath + f'DS_Indp.csv'
+encodeDS_ValCsvPath = featureEncodePath + f'DS_Val.csv'
 encodeDS_TrainDf.to_csv(encodeDS_TrainCsvPath)
 encodeDS_IndpDf.to_csv(encodeDS_IndpCsvPath)
 encodeDS_ValDf.to_csv(encodeDS_ValCsvPath)
 print(f"encode 後的資料已儲存到 {encodeDS_TrainCsvPath}、{encodeDS_IndpCsvPath} 與 {encodeDS_ValCsvPath}")
 
-sys.exit("Check1")
-
 # 依 feature type 拆分 encode 後的大表格，每個 feature type 各自存成一個 csv，train/indp/val 各自一個資料夾
-featureTypeSplitBaseDir = featureStatPath + f'featureType_csv_{dataName}/'
+featureTypeSplitBaseDir = featureEncodeAllPath
 saveEncodeDfSplitByFeatureType(encodeDS_TrainDf, mergedFeatureTypeColumnMap, featureTypeSplitBaseDir + 'DS_Train/')
 saveEncodeDfSplitByFeatureType(encodeDS_IndpDf, mergedFeatureTypeColumnMap, featureTypeSplitBaseDir + 'DS_Indp/')
 saveEncodeDfSplitByFeatureType(encodeDS_ValDf, mergedFeatureTypeColumnMap, featureTypeSplitBaseDir + 'DS_Val/')
@@ -598,7 +603,7 @@ saveEncodeDfSplitByFeatureType(encodeDS_ValDf, mergedFeatureTypeColumnMap, featu
 # ======================================================================================================================
 # normalization：依 normalizeMethodList 逐一執行，分別存檔給 Main_MLStkLv1.py 讀取
 for normalizeMethod in normalizeMethodList:
-    nmlzScalerPath = paramPath + f'{dataName}_{normalizeMethod}Scaler.pkl'
+    nmlzScalerPath = paramPath + f'{normalizeMethod}Scaler.pkl'
 
     trainNmlzDf = encodeObj.dataNormalization(encodeTrainDf=encodeDS_TrainDf,
                                               encodeIndpDf=None,  # train scaler存起來，indp 另外做
@@ -618,17 +623,18 @@ for normalizeMethod in normalizeMethodList:
                                             saveNmlzScalerPklPath=None,
                                             loadNmlzScalerPklPath=nmlzScalerPath,
                                             b_loadPkl=True)  # DS_Val 同樣永遠使用 training set 存好的 NmlzScaler.pkl 檔
-
-    trainNmlzCsvPath = featureStatPath + f'train_{dataName}_{normalizeMethod}.csv'
-    indpNmlzCsvPath = featureStatPath + f'indp_{dataName}_{normalizeMethod}.csv'
-    valNmlzCsvPath = featureStatPath + f'val_{dataName}_{normalizeMethod}.csv'
+    os.makedirs(normalPath + f"/{normalizeMethod}/", exist_ok = True)
+    trainNmlzCsvPath = normalPath + f"/{normalizeMethod}/" + 'Train.csv'
+    indpNmlzCsvPath = normalPath + f"/{normalizeMethod}/" + "Indp.csv"
+    valNmlzCsvPath = normalPath + f"/{normalizeMethod}/" + "Val.csv"
+    trainNmlzDf.to_csv(trainNmlzCsvPath)
     trainNmlzDf.to_csv(trainNmlzCsvPath)
     indpNmlzDf.to_csv(indpNmlzCsvPath)
     valNmlzDf.to_csv(valNmlzCsvPath)
     print(f"[{normalizeMethod}] normalize 後的資料已儲存到 {trainNmlzCsvPath}、{indpNmlzCsvPath} 與 {valNmlzCsvPath}")
 
     # 依 feature type 拆分 normalize 後的大表格，每個 feature type 各自存成一個 csv，train/indp/val 各自一個資料夾
-    nmlzFeatureTypeSplitBaseDir = featureStatPath + f'featureType_csv_{dataName}_{normalizeMethod}/'
+    nmlzFeatureTypeSplitBaseDir = normalPath + f"/{normalizeMethod}/allFeature/"
     saveEncodeDfSplitByFeatureType(trainNmlzDf, mergedFeatureTypeColumnMap, nmlzFeatureTypeSplitBaseDir + 'DS_Train/')
     saveEncodeDfSplitByFeatureType(indpNmlzDf, mergedFeatureTypeColumnMap, nmlzFeatureTypeSplitBaseDir + 'DS_Indp/')
     saveEncodeDfSplitByFeatureType(valNmlzDf, mergedFeatureTypeColumnMap, nmlzFeatureTypeSplitBaseDir + 'DS_Val/')
@@ -636,29 +642,30 @@ for normalizeMethod in normalizeMethodList:
     # ==================================================================================================================
     # Feature Stat 分析：找出數值過度集中（top1percent 過高）的 feature 並過濾掉，MotifBitVec 系列 feature 受保護不被過濾
     featureStatObj = FeatureStat(dataDf=trainNmlzDf)
-    featureStatObj.sdAnalysis(saveFigPath=featureStatPath + f"sd_analysis_{dataName}_{normalizeMethod}.jpg")
-    featureAnalysisXlsxPath = featureStatPath + f"featureAnalysis_{dataName}_{normalizeMethod}.xlsx"
+    featureStatObj.sdAnalysis(saveFigPath = normalPath + f"{normalizeMethod}/sd_analysis.jpg")
+    featureAnalysisXlsxPath = normalPath + f"{normalizeMethod}/featureAnalysis.xlsx"
     featureStatObj.featureValuePct_analysis(saveFinalExcel=featureAnalysisXlsxPath)
 
     filteredTrainNmlzDf, removeList = featureStatObj.processData(xlsxPath=featureAnalysisXlsxPath,
                                                                   columnName='top1percent', number='+0.98',
                                                                   protectFeatSubstringList=['MotifBitVec'])
-    os.makedirs(mlDataPath, exist_ok=True)
-    featureStatObj.processDataLog(logPath=mlDataPath + f'{dataName}_{normalizeMethod}_')
+    # os.makedirs(mlDataPath, exist_ok=True)
+    # featureStatObj.processDataLog(logPath=mlDataPath + f'{dataName}_{normalizeMethod}_')
 
     filteredIndpNmlzDf = indpNmlzDf.drop(columns=removeList)  # DS_Indp 用訓練集算出的 removeList 同步過濾，欄位才會跟訓練集一致
     filteredValNmlzDf = valNmlzDf.drop(columns=removeList)  # DS_Val 用訓練集算出的 removeList 同步過濾，欄位才會跟訓練集一致
 
     # 儲存過濾後的大表格
-    filterTrainNmlzPath = featureStatPath + f'filtered_train_{dataName}_{normalizeMethod}.csv'
-    filterIndpNmlzPath = featureStatPath + f'filtered_indp_{dataName}_{normalizeMethod}.csv'
-    filterValNmlzPath = featureStatPath + f'filtered_val_{dataName}_{normalizeMethod}.csv'
+    os.makedirs(filterPath + f"{normalizeMethod}/", exist_ok = True)
+    filterTrainNmlzPath = filterPath + f"{normalizeMethod}/" + f'Train.csv'
+    filterIndpNmlzPath = filterPath + f"{normalizeMethod}/" + f'Indp.csv'
+    filterValNmlzPath = filterPath + f"{normalizeMethod}/" + f'Val.csv'
     filteredTrainNmlzDf.to_csv(filterTrainNmlzPath)
     filteredIndpNmlzDf.to_csv(filterIndpNmlzPath)
     filteredValNmlzDf.to_csv(filterValNmlzPath)
 
     # 被過濾掉的 feature 名稱清單，以及依所屬 feature type 分組的清單
-    removeFeatureListPath = featureStatPath + f'remove_feature_list_{dataName}_{normalizeMethod}.json'
+    removeFeatureListPath = filterPath + f'remove_feature_list_{normalizeMethod}.json'
     with open(removeFeatureListPath, 'w', encoding='utf-8') as f:
         json.dump(removeList, f, ensure_ascii=False, indent=2)
 
@@ -667,7 +674,7 @@ for normalizeMethod in normalizeMethodList:
     for column in removeList:
         typeName = columnToFeatureType.get(column, 'unknown')
         removeFeatureTypeDict.setdefault(typeName, []).append(column)
-    removeFeatureTypeListPath = featureStatPath + f'remove_featureType_list_{dataName}_{normalizeMethod}.json'
+    removeFeatureTypeListPath = filterPath + f'remove_featureType_list_{normalizeMethod}.json'
     with open(removeFeatureTypeListPath, 'w', encoding='utf-8') as f:
         json.dump(removeFeatureTypeDict, f, ensure_ascii=False, indent=2)
 
@@ -677,13 +684,13 @@ for normalizeMethod in normalizeMethodList:
 
     # feature filter 完成後，把過濾後剩餘欄位數輸出成獨立的每個 normalizeMethod 一份對照表（新增 Feature Number
     # After Filtering 欄位），檔名依 normalizeMethod 區分，避免 normalizeMethodList 有多個方法時互相覆蓋
-    featureTypeFilterSummaryPath = featureStatPath + f'featureType_reference_table_{dataName}_{normalizeMethod}.xlsx'
+    featureTypeFilterSummaryPath = filterPath + f'featureType_reference_table_{normalizeMethod}.xlsx'
     saveFeatureTypeReferenceTable(featureTypeColumnMap=mergedFeatureTypeColumnMap,
                                   savePath=featureTypeFilterSummaryPath,
                                   removeList=removeList)
 
     # 依 feature type 拆分過濾後的大表格，每個 feature type 各自存成一個 csv，train/indp/val 各自一個資料夾
-    filteredFeatureTypeSplitBaseDir = featureStatPath + f'featureType_csv_{dataName}_{normalizeMethod}_filtered/'
+    filteredFeatureTypeSplitBaseDir = filterPath + f"{normalizeMethod}/allFeature/"
     saveEncodeDfSplitByFeatureType(filteredTrainNmlzDf, mergedFeatureTypeColumnMap, filteredFeatureTypeSplitBaseDir + 'DS_Train/')
     saveEncodeDfSplitByFeatureType(filteredIndpNmlzDf, mergedFeatureTypeColumnMap, filteredFeatureTypeSplitBaseDir + 'DS_Indp/')
     saveEncodeDfSplitByFeatureType(filteredValNmlzDf, mergedFeatureTypeColumnMap, filteredFeatureTypeSplitBaseDir + 'DS_Val/')
